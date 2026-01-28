@@ -1,0 +1,92 @@
+name: Build Rust CMI Engine
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'rust_cmi_engine/**'
+      - '.github/workflows/build-rust-cmi.yml'
+  workflow_dispatch:
+
+jobs:
+  build-and-inject:
+    name: Build and inject Rust binary
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+      
+      - name: Cache cargo stuff
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust_cmi_engine/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust_cmi_engine/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Build Rust
+        run: |
+          cd rust_cmi_engine
+          cargo build --release --target x86_64-unknown-linux-gnu
+          ls -lh target/x86_64-unknown-linux-gnu/release/
+      
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+
+      - name: Install deps
+        run: npm ci
+      
+      # copy binary to expected location for injector
+      - name: Prepare binary
+        run: |
+          mkdir -p rust_cmi_engine/target/release
+          cp rust_cmi_engine/target/x86_64-unknown-linux-gnu/release/libcmi_core.so rust_cmi_engine/target/release/libcmi_core_linux.so
+          stat -c%s rust_cmi_engine/target/release/libcmi_core_linux.so || stat -f%z rust_cmi_engine/target/release/libcmi_core_linux.so
+
+      - name: Inject binary
+        run: node scripts/inject_rust_blob.ts
+
+      - name: Verify
+        run: |
+          if grep -q "RUST_BINARY_AVAILABLE = True" services/geminiService.ts; then
+            echo "ok"
+          else
+            echo "failed"
+            exit 1
+          fi
+      
+      - name: Commit changes
+        run: |
+          git config user.name "GitHub Actions Bot"
+          git config user.email "actions@github.com"
+          git add services/geminiService.ts
+          
+          if git diff --staged --quiet; then
+            echo "no changes"
+          else
+            git commit -m "update rust binary [skip ci]"
+            git push
+          fi
+      
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: rust-cmi-binary
+          path: rust_cmi_engine/target/release/libcmi_core_linux.so
+          retention-days: 7

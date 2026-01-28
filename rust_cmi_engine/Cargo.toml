@@ -1,0 +1,29 @@
+[package]
+name = "cmi_core"
+version = "0.1.0"
+edition = "2021"
+authors = ["AI Generator Factory Team"]
+description = "High-performance Contextual Memory Intelligence engine for scene generation"
+license = "MIT"
+
+[lib]
+name = "cmi_core"
+crate-type = ["cdylib"]  # C-compatible dynamic library for Python
+
+[dependencies]
+pyo3 = { version = "0.20", features = ["extension-module", "abi3-py39"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "1.0"
+dashmap = "5.5"  # Thread-safe HashMap for concurrent access
+chrono = "0.4"   # Timestamp handling
+
+[profile.release]
+opt-level = 3        # Maximum optimization
+lto = true           # Link-time optimization
+codegen-units = 1    # Better optimization, slower compile
+strip = true         # Strip symbols for smaller binary
+panic = "abort"      # Smaller binary, no unwinding
+
+[profile.dev]
+opt-level = 1        # Some optimization for faster dev testing
